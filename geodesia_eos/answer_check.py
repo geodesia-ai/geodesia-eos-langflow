@@ -127,8 +127,8 @@ class Eos:
                 return (d, "", "", off) if ok else (None, "eos_malformed", "the EOS evaluation does not have the expected shape", off)
             part, k = field.split(".")[0], None
             if part == "reading" and "reading" in body:
-                k = "depth" if "depth" in body["reading"] else "reading"
-                if k == "depth": body["reading"] = {a: b for a, b in body["reading"].items() if a != "depth"}
+                k = next((x for x in ("depth", "question_scope") if x in body["reading"]), "reading")
+                if k != "reading": body["reading"] = {a: b for a, b in body["reading"].items() if a != k}
                 else: body.pop("reading")
             elif code in ("module_not_available", "store_disabled"):
                 k = next((x for x in ("receipt", "knowledge") if x in body and (part or x) == x), None)
@@ -150,7 +150,7 @@ def today(): return datetime.now(timezone.utc).date().isoformat()
 
 def request_for(question, docs, answer, app, as_of, deeper=False, turn=0):
     b = {"question": question, "documents": docs, "as_of": day_of(as_of) or today(), "output": {"detail": "full", "evidence": True}, "round": turn, "max_rounds": 2, "knowledge": {"application": app, "mode": "private_stateful"}, "receipt": {"return": True, "store": True}}
-    if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", **({"depth": "deep"} if deeper else {})}
+    if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", "question_scope": "on", **({"depth": "deep"} if deeper else {})}
     return b
 
 
@@ -286,7 +286,7 @@ class GeodesiaEOSAnswerCheck(Component):
         MessageTextInput(name="answer", display_name="Answer to verify", required=False, info="The draft of your language model."),
         HandleInput(name="model", display_name="Language Model (rewrite)", input_types=["LanguageModel"], required=False, info="Optional. Rewrites the answer once when EOS stops a sentence."),
         BoolInput(name="eos_on", display_name="EOS – Epistemic Operating System", value=True, info="On = EOS checks. Off = EOS is not called and nothing is checked."),
-        BoolInput(name="think_deeper", display_name="Think deeper", value=False, info="The same model reads every accepted sentence again in different ways. Slower and stricter - it can also stop true sentences."),
+        BoolInput(name="think_deeper", display_name="Think deeper", value=False, info="The same model also reads again the article or section that a sentence names. Slower and stricter - it can also stop true sentences."),
         BoolInput(name="online_check", display_name="Online check", value=False, info="A second look on the web, after the check on your documents. It looks up the references in public archives and the sentences on web pages, read by the same model. The sentences and references are sent online; your documents are not."),
         BoolInput(name="show_report", display_name="Show the report", value=True),
         MessageTextInput(name="as_of", display_name="Evaluate as of (YYYY-MM-DD)", advanced=True, info="Only versions in force on this day count. Empty = today."),

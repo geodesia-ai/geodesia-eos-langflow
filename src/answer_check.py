@@ -122,7 +122,7 @@ class GeodesiaEOSAnswerCheck(Component):
         MessageTextInput(name="answer", display_name="Answer to verify", required=False, info="The draft of your language model."),
         HandleInput(name="model", display_name="Language Model (rewrite)", input_types=["LanguageModel"], required=False, info="Optional. Rewrites the answer once when EOS stops a sentence."),
         BoolInput(name="eos_on", display_name="EOS – Epistemic Operating System", value=True, info="On = EOS checks. Off = EOS is not called and nothing is checked."),
-        BoolInput(name="think_deeper", display_name="Think deeper", value=False, info="The same model reads every accepted sentence again in different ways. Slower and stricter - it can also stop true sentences."),
+        BoolInput(name="think_deeper", display_name="Think deeper", value=False, info="The same model also reads again the article or section that a sentence names. Slower and stricter - it can also stop true sentences."),
         BoolInput(name="online_check", display_name="Online check", value=False, info="A second look on the web, after the check on your documents. It looks up the references in public archives and the sentences on web pages, read by the same model. The sentences and references are sent online; your documents are not."),
         BoolInput(name="show_report", display_name="Show the report", value=True),
         MessageTextInput(name="as_of", display_name="Evaluate as of (YYYY-MM-DD)", advanced=True, info="Only versions in force on this day count. Empty = today."),
