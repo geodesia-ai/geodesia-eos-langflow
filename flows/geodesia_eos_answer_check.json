@@ -939,34 +939,6 @@
   ],
   "edges": [
    {
-    "source": "ChatInput-eos01",
-    "target": "GeodesiaEOSAnswerCheck-eos01",
-    "data": {
-     "sourceHandle": {
-      "dataType": "ChatInput",
-      "id": "ChatInput-eos01",
-      "name": "message",
-      "output_types": [
-       "Message"
-      ]
-     },
-     "targetHandle": {
-      "fieldName": "question",
-      "id": "GeodesiaEOSAnswerCheck-eos01",
-      "inputTypes": [
-       "Message"
-      ],
-      "type": "str"
-     }
-    },
-    "sourceHandle": "{œdataTypeœ:œChatInputœ,œidœ:œChatInput-eos01œ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
-    "targetHandle": "{œfieldNameœ:œquestionœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
-    "id": "reactflow__edge-ChatInput-eos01{œdataTypeœ:œChatInputœ,œidœ:œChatInput-eos01œ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-GeodesiaEOSAnswerCheck-eos01{œfieldNameœ:œquestionœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
-    "animated": false,
-    "className": "",
-    "selected": false
-   },
-   {
     "source": "GeodesiaEOSAnswerCheck-eos01",
     "target": "ChatOutput-eos01",
     "data": {
@@ -992,6 +964,34 @@
     "sourceHandle": "{œdataTypeœ:œGeodesiaEOSAnswerCheckœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œnameœ:œchecked_answerœ,œoutput_typesœ:[œMessageœ]}",
     "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-eos01œ,œinputTypesœ:[œDataœ,œDataFrameœ,œMessageœ],œtypeœ:œotherœ}",
     "id": "reactflow__edge-GeodesiaEOSAnswerCheck-eos01{œdataTypeœ:œGeodesiaEOSAnswerCheckœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œnameœ:œchecked_answerœ,œoutput_typesœ:[œMessageœ]}-ChatOutput-eos01{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-eos01œ,œinputTypesœ:[œDataœ,œDataFrameœ,œMessageœ],œtypeœ:œotherœ}",
+    "animated": false,
+    "className": "",
+    "selected": false
+   },
+   {
+    "source": "ChatInput-eos01",
+    "target": "GeodesiaEOSAnswerCheck-eos01",
+    "data": {
+     "sourceHandle": {
+      "dataType": "ChatInput",
+      "id": "ChatInput-eos01",
+      "name": "message",
+      "output_types": [
+       "Message"
+      ]
+     },
+     "targetHandle": {
+      "fieldName": "question",
+      "id": "GeodesiaEOSAnswerCheck-eos01",
+      "inputTypes": [
+       "Message"
+      ],
+      "type": "str"
+     }
+    },
+    "sourceHandle": "{œdataTypeœ:œChatInputœ,œidœ:œChatInput-eos01œ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+    "targetHandle": "{œfieldNameœ:œquestionœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+    "id": "reactflow__edge-ChatInput-eos01{œdataTypeœ:œChatInputœ,œidœ:œChatInput-eos01œ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-GeodesiaEOSAnswerCheck-eos01{œfieldNameœ:œquestionœ,œidœ:œGeodesiaEOSAnswerCheck-eos01œ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
     "animated": false,
     "className": "",
     "selected": false
