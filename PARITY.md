@@ -5,6 +5,7 @@ The Dify plugin is the reference: same functions, words, marks and outcomes, as 
 | Dify plugin | Here | What differs, and why |
 |---|---|---|
 | Check the context | EOS Check the context | Same |
+| Clean the context | EOS Check the context | Same component as the check: *Passages* are already clean |
 | Verify the answer | EOS Verify the answer | Same |
 | One rewrite of what does not hold | yes | Connect a language model to the component; in Dify you draw the branch |
 | Correct the prompt | EOS Correct the prompt | Write `[[CONTEXT]]` where the documents go: Langflow reads double braces as a variable |
