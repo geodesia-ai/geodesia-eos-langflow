@@ -9,12 +9,15 @@ class GeodesiaEOSDocuments(Component):
 
     def load(self) -> Data:
         eos, app, D = Eos(self.eos_url, self.eos_api_key, self.timeout), app_name(text_of(self.application)), {}
-        rows = flat(self.documents); n = 0; error = ""
-        for a in range(0, len(rows), 64):                                          # documents_of reads at most 64 at a time
-            for d in documents_of(rows[a:a + 64]):
+        n = 0; error = ""
+        for row in flat(self.documents):                                           # one at a time: the limit of 64 passages is for a check, not for a document
+            try: P = documents_of([row])
+            except ValueError as e: error = str(e); break
+            for d in P:
                 i = d.get("source", {}).get("id") or "text-" + hashlib.sha256(d["text"].encode()).hexdigest()[:16]
                 D.setdefault(i, {"title": d.get("title") or i, "passages": []})["passages"].append(d["text"])
         for i, d in D.items():
+            if error: break
             for a in range(0, len(d["passages"]), 200):
                 r, _, msg, _ = eos.call("PUT", "/v2/knowledge/documents", {"application": app, "documents": [{"id": i, "title": d["title"], "passages": d["passages"][a:a + 200], "append": a > 0}]})
                 if r is None: error = msg; break

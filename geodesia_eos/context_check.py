@@ -62,7 +62,8 @@ def documents_of(x):
     for d in flat(x):
         t = next((d[k] for k in ("text", "page_content", "content", "chunk") if isinstance(d.get(k), str) and d[k].strip()), "")
         if not t: continue
-        m = {**(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
+        e = d["source"] if isinstance(d.get("source"), dict) else {}                                      # a passage already in the form EOS reads
+        m = {"source_id": e.get("id"), "version": e.get("version"), "published_at": e.get("published_at"), **(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
         m = {str(k).strip().lower().replace(" ", "_").replace("-", "_"): v for k, v in m.items() if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip()}
         first = lambda *K: next((str(m[k]).strip() for k in K if k in m), "")
         path = first("file_path", "source", "file_name", "filename", "url")
@@ -141,6 +142,9 @@ def clean(x, n=600):
     return re.sub(r"([\\`*_\[\]<>|#~])", r"\\\1", " ".join(str(x or "").split())[:n])
 
 
+BAD_DATE = "the date is not valid: write it as YYYY-MM-DD."
+
+
 def today(): return datetime.now(timezone.utc).date().isoformat()
 
 
@@ -183,6 +187,7 @@ class GeodesiaEOSContextCheck(Component):
         if getattr(self, "_r", None): return self._r
         q, eos, app, day = text_of(self.question).strip(), Eos(self.eos_url, self.eos_api_key, self.timeout), app_name(text_of(self.application)), day_of(text_of(self.as_of)) or today()
         r = {"enough": False, "action": "NOT_VERIFIED", "missing": [], "searches": [], "hidden_instructions": False, "instructions_checked": False, "error": "", "message": "", "added_from_graph": 0, "documents": []}
+        if text_of(self.as_of).strip() and not day_of(text_of(self.as_of)): r.update(error="invalid_date", message=BAD_DATE); self._r = r; return r
         try: docs = documents_of(self.documents)
         except ValueError as e: r.update(error="invalid_input", message=str(e)); self._r = r; return r
         if not self.eos_on: r.update(action="OFF", documents=docs, message="EOS is off: nobody checked these passages."); self._r = r; self.status = "off"; return r

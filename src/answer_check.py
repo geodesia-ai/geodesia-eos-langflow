@@ -24,11 +24,18 @@ def note_of(s):
     g = x.get("graph"); return str(x.get("message") or (g.get("message") if isinstance(g, dict) else "") or "The second reading did not confirm it.")
 
 
+def graph_of(s):
+    """(outcome, sentence, title) of the second reading, on the whole document in the graph."""
+    n = s.get("named_source"); g = n.get("graph") if isinstance(n, dict) else None; F = g.get("facts") if isinstance(g, dict) else None
+    f = F[0] if isinstance(F, list) and F and isinstance(F[0], dict) else {}; o = g.get("outcome") if isinstance(g, dict) else ""
+    return (o, str(f.get("fact") or ""), str(f.get("title") or "")) if o in ("confirmed", "not_confirmed") else ("", "", "")
+
+
 def view_of(d, code, msg, off, answer, docs=()):
     """What EOS said, copied: nothing is judged here. An action not known here counts as REVIEW."""
     if d is None: return {"action": "NOT_VERIFIED", "verified": False, "deliverable": False, "error": code, "message": msg, "sentences": [], "missing": [], "searches": [], "sufficiency": {}, "think_deeper": False, "options_off": off, "answer": answer, "safe_answer": "", "evaluation_id": "", "receipt_id": ""}
     r = d["recommendation"]; a = r["action"] if r["action"] in ("ACCEPT", "RETRIEVE", "REGENERATE", "VERIFY", "REVIEW", "ABSTAIN") else "REVIEW"
-    S = [{"text": str(s.get("text") or ""), "status": s["status"] if s.get("status") in MARKS else "unverified", "cause": s.get("cause"), "support": s.get("support"), **dict(zip(("source", "source_title"), cited(s, docs))), "note": note_of(s)} for s in d.get("sentences") or [] if isinstance(s, dict)]
+    S = [{"text": str(s.get("text") or ""), "status": s["status"] if s.get("status") in MARKS else "unverified", "cause": s.get("cause"), "support": s.get("support"), **dict(zip(("source", "source_title"), cited(s, docs))), "note": note_of(s), **dict(zip(("graph", "graph_text", "graph_title"), graph_of(s)))} for s in d.get("sentences") or [] if isinstance(s, dict)]
     e, m = d.get("receipt") if isinstance(d.get("receipt"), dict) else {}, d.get("remediation") if isinstance(d.get("remediation"), dict) else {}; x = m.get("safe_answer"); miss, find = gaps_of(d); f = d.get("sufficiency") if isinstance(d.get("sufficiency"), dict) else {}
     return {"action": a, "verified": True, "deliverable": a == "ACCEPT" and r.get("flagged") is False and r.get("status") == "OK", "error": "", "message": str(r.get("reason") or ""), "sentences": S, "missing": miss, "searches": find, "sufficiency": {k: f.get(k) for k in ("status", "score", "threshold")}, "think_deeper": bool(d.get("depth")), "options_off": off, "answer": answer,
             "safe_answer": str(x.get("text") or "") if isinstance(x, dict) else "", "evaluation_id": str(d.get("evaluation_id") or ""), "receipt_id": str(e.get("receipt_id") or "")}
@@ -46,15 +53,17 @@ def status_line(v):
     """The first line, as in the Dify plugin."""
     if v["action"] == "OFF": return "**Without EOS** · nobody checked this answer"
     if v["action"] == "NOT_VERIFIED": return "**With EOS** · not verified: EOS gave no judgement"
-    return "**With EOS** · every sentence checked" + (" Think deeper: the same model read the sentences again in different ways." if v.get("think_deeper") else "")
+    return "**With EOS** · every sentence checked" + (". Think deeper: the same model read the sentences again in different ways." if v.get("think_deeper") else "")
 
 
 def sentence_lines(s):
     t = clean(s["text"], 400); d = f" — {clean(s['source_title'], 120)}" if s["source_title"] else ""
-    if s["status"] == "verified": return f"🟢 **Confirmed** — {t}" + (f"  \nFound in: {clean(s['source_title'], 120)}" if s["source_title"] else "")
+    if s["status"] == "verified":
+        ok = s["graph"] == "confirmed"; n = s["source_title"] or (s["graph_title"] if ok else "")
+        return f"🟢 **Confirmed** — {t}" + (f"  \nFound in: {clean(n, 120)}" if n else "") + (" · checked again on the whole document" if ok else "")
     if s["status"] == "blocked":
         return f"🔴 **{ {'contradicts_context': 'Wrong', 'not_in_context': 'Not in the documents found'}.get(s['cause'], 'Stopped')}** — {t}" + (f"\n\n> The document says: «{clean(s['source'], 400)}»{d}" if s["source"] else "")
-    return f"🟠 **Not confirmed** — {t}" + (f"  \n{clean(s['note'], 400)}" if s["note"] else "")
+    return f"🟠 **Not confirmed** — {t}" + (f"  \n{clean(s['note'], 400)}" if s["note"] else "") + (f"\n\n> The whole document says: «{clean(s['graph_text'], 400)}»" + (f" — {clean(s['graph_title'], 120)}" if s["graph_title"] else "") if s["note"] and s["graph_text"] else "")
 
 
 def report(v):
@@ -62,6 +71,7 @@ def report(v):
     if v["action"] == "OFF": return status_line(v)
     k = "FLAG" if v["action"] == "ACCEPT" and not v["deliverable"] else v["action"]; r = [status_line(v), f"#### {ICONS.get(k, '⚠️')} {ACTIONS[k]}"]
     if v["error"]: r.append(clean(v["message"], 300) + f" (`{re.sub('[^a-z0-9_]', '', v['error'].lower())}`)")
+    if v["verified"] and v["message"] == "not_localized": r.append("The answer does not hold as a whole, for example because it contradicts itself. EOS cannot tell which sentence is wrong.")
     if v["sentences"]: r += [f"**{sum(s['status'] == 'verified' for s in v['sentences'])} of {len(v['sentences'])} sentences confirmed by your documents**"] + [sentence_lines(s) for s in v["sentences"][:12]]
     if v.get("rewritten"): r.append("**What EOS corrected in the first draft**\n\n" + "\n".join(f"- 🔴 {clean(x)}" for x in v["rewritten"]))
     f = v.get("sufficiency") or {}
@@ -95,6 +105,11 @@ def look_online(eos, question, answer):
     return {"items": items, "sent": [str(x.get("text") or "") for x in L("sent_online")], "silent": [str(x) for x in d.get("search_silent") or []][:5]}
 
 
+def unthink(x):
+    """The answer without the reasoning that some models write before it."""
+    return re.sub(r"(?s)<think>.*?</think>", "", text_of(x)).strip()
+
+
 class GeodesiaEOSAnswerCheck(Component):
     display_name = "EOS Verify the answer"
     description = "Checks an AI answer sentence by sentence against your documents. With a language model connected, it rewrites once what does not hold and checks again."
@@ -122,13 +137,14 @@ class GeodesiaEOSAnswerCheck(Component):
 
     def _check(self):
         if getattr(self, "_view", None): return self._view
-        q, a, D = text_of(self.question).strip(), text_of(self.answer).strip(), self.documents
+        q, a, D = text_of(self.question).strip(), unthink(self.answer), self.documents
         if not a and q[:1] == "{":                                               # everything in one text
             try: j = json.loads(q)
             except ValueError: j = None
-            if isinstance(j, dict) and isinstance(j.get("answer"), str): q, a, D = text_of(j.get("question")).strip(), j["answer"].strip(), D or j.get("documents")
+            if isinstance(j, dict) and isinstance(j.get("answer"), str): q, a, D = text_of(j.get("question")).strip(), unthink(j["answer"]), D or j.get("documents")
         if not self.eos_on: v = {**view_of(None, "eos_off", "", [], a), "action": "OFF", "error": ""}
         elif not a: v = view_of(None, "answer_required", "There is no answer to check: connect Answer and Documents, or send one JSON text with question, answer and documents.", [], a)
+        elif text_of(self.as_of).strip() and not day_of(text_of(self.as_of)): v = view_of(None, "invalid_date", BAD_DATE, [], a)
         else:
             try: docs = documents_of(D)
             except ValueError as e: docs = None; v = view_of(None, "invalid_input", str(e), [], a)
@@ -152,8 +168,7 @@ class GeodesiaEOSAnswerCheck(Component):
         p = f"Answer the question using only the sources. Reply in the language of the question, with the answer only.\n\n<sources>\n{S[:200000]}\n</sources>\n\nQuestion: {q}\n\nPrevious answer:\n{a}\n\nThese sentences of the previous answer do not hold. Correct them or leave them out:\n{F}"
         try: t = self.model.invoke(p); t = getattr(t, "content", t)
         except Exception: return ""                                              # noqa: BLE001 - the first answer keeps its judgement
-        if isinstance(t, list): t = "".join(x.get("text", "") if isinstance(x, dict) else str(x) for x in t)
-        return re.sub(r"(?s)<think>.*?</think>", "", str(t)).strip()
+        return unthink("".join(x.get("text", "") if isinstance(x, dict) else str(x) for x in t) if isinstance(t, list) else str(t))
 
     def checked_answer(self) -> Message:
         v = self._check(); t = v["answer"] if v["action"] == "OFF" else delivery(v)

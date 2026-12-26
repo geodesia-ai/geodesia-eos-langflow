@@ -23,6 +23,7 @@ class GeodesiaEOSContextCheck(Component):
         if getattr(self, "_r", None): return self._r
         q, eos, app, day = text_of(self.question).strip(), Eos(self.eos_url, self.eos_api_key, self.timeout), app_name(text_of(self.application)), day_of(text_of(self.as_of)) or today()
         r = {"enough": False, "action": "NOT_VERIFIED", "missing": [], "searches": [], "hidden_instructions": False, "instructions_checked": False, "error": "", "message": "", "added_from_graph": 0, "documents": []}
+        if text_of(self.as_of).strip() and not day_of(text_of(self.as_of)): r.update(error="invalid_date", message=BAD_DATE); self._r = r; return r
         try: docs = documents_of(self.documents)
         except ValueError as e: r.update(error="invalid_input", message=str(e)); self._r = r; return r
         if not self.eos_on: r.update(action="OFF", documents=docs, message="EOS is off: nobody checked these passages."); self._r = r; self.status = "off"; return r

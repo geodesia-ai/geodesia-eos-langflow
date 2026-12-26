@@ -61,7 +61,8 @@ def documents_of(x):
     for d in flat(x):
         t = next((d[k] for k in ("text", "page_content", "content", "chunk") if isinstance(d.get(k), str) and d[k].strip()), "")
         if not t: continue
-        m = {**(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
+        e = d["source"] if isinstance(d.get("source"), dict) else {}                                      # a passage already in the form EOS reads
+        m = {"source_id": e.get("id"), "version": e.get("version"), "published_at": e.get("published_at"), **(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
         m = {str(k).strip().lower().replace(" ", "_").replace("-", "_"): v for k, v in m.items() if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip()}
         first = lambda *K: next((str(m[k]).strip() for k in K if k in m), "")
         path = first("file_path", "source", "file_name", "filename", "url")
@@ -138,6 +139,9 @@ class Eos:
 def clean(x, n=600):
     """Text from outside, harmless inside Markdown."""
     return re.sub(r"([\\`*_\[\]<>|#~])", r"\\\1", " ".join(str(x or "").split())[:n])
+
+
+BAD_DATE = "the date is not valid: write it as YYYY-MM-DD."
 
 
 def today(): return datetime.now(timezone.utc).date().isoformat()

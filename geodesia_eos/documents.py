@@ -62,7 +62,8 @@ def documents_of(x):
     for d in flat(x):
         t = next((d[k] for k in ("text", "page_content", "content", "chunk") if isinstance(d.get(k), str) and d[k].strip()), "")
         if not t: continue
-        m = {**(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
+        e = d["source"] if isinstance(d.get("source"), dict) else {}                                      # a passage already in the form EOS reads
+        m = {"source_id": e.get("id"), "version": e.get("version"), "published_at": e.get("published_at"), **(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
         m = {str(k).strip().lower().replace(" ", "_").replace("-", "_"): v for k, v in m.items() if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip()}
         first = lambda *K: next((str(m[k]).strip() for k in K if k in m), "")
         path = first("file_path", "source", "file_name", "filename", "url")
@@ -141,6 +142,9 @@ def clean(x, n=600):
     return re.sub(r"([\\`*_\[\]<>|#~])", r"\\\1", " ".join(str(x or "").split())[:n])
 
 
+BAD_DATE = "the date is not valid: write it as YYYY-MM-DD."
+
+
 def today(): return datetime.now(timezone.utc).date().isoformat()
 
 
@@ -169,12 +173,15 @@ class GeodesiaEOSDocuments(Component):
 
     def load(self) -> Data:
         eos, app, D = Eos(self.eos_url, self.eos_api_key, self.timeout), app_name(text_of(self.application)), {}
-        rows = flat(self.documents); n = 0; error = ""
-        for a in range(0, len(rows), 64):                                          # documents_of reads at most 64 at a time
-            for d in documents_of(rows[a:a + 64]):
+        n = 0; error = ""
+        for row in flat(self.documents):                                           # one at a time: the limit of 64 passages is for a check, not for a document
+            try: P = documents_of([row])
+            except ValueError as e: error = str(e); break
+            for d in P:
                 i = d.get("source", {}).get("id") or "text-" + hashlib.sha256(d["text"].encode()).hexdigest()[:16]
                 D.setdefault(i, {"title": d.get("title") or i, "passages": []})["passages"].append(d["text"])
         for i, d in D.items():
+            if error: break
             for a in range(0, len(d["passages"]), 200):
                 r, _, msg, _ = eos.call("PUT", "/v2/knowledge/documents", {"application": app, "documents": [{"id": i, "title": d["title"], "passages": d["passages"][a:a + 200], "append": a > 0}]})
                 if r is None: error = msg; break

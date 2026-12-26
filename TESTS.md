@@ -1,6 +1,6 @@
 # What was tested
 
-26 December 2026, with a real EOS service (1.11.0). Screenshots are in `screenshots/`.
+26 December 2026, with a real EOS service (1.11.1). Screenshots are in `screenshots/`.
 
 | Langflow | Why this version | Components against EOS | Ready flow on the real server | Components in the menu |
 |---|---|---|---|---|
