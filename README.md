@@ -43,7 +43,7 @@ An agent follows an instruction, it is not forced to. When every answer must be 
 | Component | What it does |
 |---|---|
 | **EOS Verify the answer** | Checks each sentence. With a language model connected, rewrites once what does not hold and checks again |
-| **EOS Check the context** | Before answering: are the passages enough, what is missing, hidden instructions. Takes out the passages that are off topic, repeated or with hidden instructions, adds passages from the graph. Connect its *Passages* or *Context as Text* to your prompt |
+| **EOS Check the context** | Before answering: are the passages enough, what is missing, hidden instructions. Takes out the passages that are repeated or carry hidden instructions, adds passages from the graph. Connect its *Passages* or *Context as Text* to your prompt |
 | **EOS Load documents** | Loads whole documents into the EOS knowledge graph |
 | **EOS Correct the prompt** | Corrects your prompt from the sentences EOS stopped |
 | **EOS Memory and receipts** | Conflicts, proposals, history, reviews to do, signed receipts |
@@ -65,10 +65,10 @@ With EOS on, every accepted sentence is read once more together with the questio
 
 ## The clean context
 
-Before the model reads them, EOS takes out of the passages found those that are **off topic** for the question, **repeated**, or with **hidden instructions**, and says which and why in *Result*.
+Before the model reads them, EOS takes out of the passages found those that are **repeated** or carry **hidden instructions**, and says which and why in *Result*.
 
 - EOS decides, not the plugin. It needs EOS 1.12 or later: with an earlier one, or if EOS does not reply, nothing is taken out and `context_cleaned` is false.
-- When in doubt a passage stays. If the passages were enough to answer and without the off topic ones they are not, some of these come back, the nearest to the subject first, until they are enough again. If all are off topic, the nearest one stays.
+- Passages that are off topic stay. Taking them out did not make the answers better in our test: out of 400 questions 19 answers got better and 24 got worse, read blind by an AI.
 - A passage on the same subject but about another case (for example the dose for children when the question is about adults) counts as on topic. The check of the answer looks at that.
 
 ## Limits

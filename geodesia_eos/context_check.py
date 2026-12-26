@@ -167,7 +167,7 @@ REASONS = {"off_topic": "off topic", "duplicate": "repeated", "hidden_instructio
 
 class GeodesiaEOSContextCheck(Component):
     display_name = "EOS Check the context"
-    description = "Before answering: are the passages enough, what is missing, are there hidden instructions? Takes out the passages that are off topic, repeated or with hidden instructions, and adds the nearest passages of the knowledge graph."
+    description = "Before answering: are the passages enough, what is missing, are there hidden instructions? Takes out the passages that are repeated or carry hidden instructions, and adds the nearest passages of the knowledge graph."
     icon = "SearchCheck"
     name = "GeodesiaEOSContextCheck"
 
@@ -194,7 +194,7 @@ class GeodesiaEOSContextCheck(Component):
         if not isinstance(kept, list) or not all(type(i) is int for i in kept) or sorted([*kept, *why]) != list(range(n)): return docs              # every passage must be in one of the two lists
         keep = set(kept)
         r["removed"] = [{"title": docs[i].get("title", ""), "text": docs[i]["text"], "reason": why.get(i, "")} for i in range(n) if i not in keep]
-        r["context_cleaned"] = c.get("topic_check") in ("read", "read_in_part", "restored"); r["added_from_graph"] = sum(i in keep for i in range(n - r["added_from_graph"], n))
+        r["context_cleaned"] = c.get("topic_check") in ("read", "read_in_part", "restored", "not_requested"); r["added_from_graph"] = sum(i in keep for i in range(n - r["added_from_graph"], n))
         return [d for i, d in enumerate(docs) if i in keep]
 
     def _run_check(self):
