@@ -1,0 +1,323 @@
+import json
+import re
+import time
+import uuid
+from datetime import datetime, timezone
+
+import httpx
+from langflow.custom import Component
+from langflow.io import BoolInput, HandleInput, IntInput, MessageTextInput, Output, SecretStrInput
+from langflow.schema import Data
+from langflow.schema.message import Message
+
+# Geodesia EOS for Langflow. This file stands alone: Langflow stores the code of a component inside the flow, and watsonx Orchestrate runs it from there.
+# EOS alone judges. When EOS cannot be reached the outcome is NOT_VERIFIED, never "verified".
+DOC_TYPES = ["Data", "DataFrame", "Message", "JSON", "Table"]
+CONNECTION = [
+    MessageTextInput(name="eos_url", display_name="EOS address", value="geodesia_EOS_URL", load_from_db=True, required=True, info="Address of your EOS service. Global variable geodesia_EOS_URL, or type the address."),
+    SecretStrInput(name="eos_api_key", display_name="EOS key", value="geodesia_EOS_API_KEY", load_from_db=True, required=True, info="Global variable geodesia_EOS_API_KEY."),
+    MessageTextInput(name="application", display_name="EOS application name", value="langflow", advanced=True, info="Name of the knowledge graph in EOS: lowercase letters, digits, dot, dash, underscore."),
+    IntInput(name="timeout", display_name="Time limit (seconds)", value=100, advanced=True, info="For the whole component. watsonx Orchestrate stops a tool after 120 seconds."),
+]
+
+
+def text_of(x):
+    if x is None: return ""
+    if isinstance(x, str): return x
+    t = getattr(x, "text", None)
+    if isinstance(t, str): return t
+    t = getattr(x, "data", None)
+    return str(t.get("text") or "") if isinstance(t, dict) else str(x)
+
+
+def day_of(x):
+    m = re.match(r"\d{4}-\d{2}-\d{2}(?=$|[T ])", str(x or "").strip())
+    try: return datetime.strptime(m[0], "%Y-%m-%d").date().isoformat() if m else ""
+    except ValueError: return ""
+
+
+def flat(x):
+    """Data, DataFrame, Message, dict, text, or lists of them -> dicts with a text."""
+    if x is None: return []
+    if hasattr(x, "to_dict") and hasattr(x, "columns"): return [r for r in x.to_dict(orient="records")]
+    if isinstance(x, (list, tuple)): return [r for y in x for r in flat(y)]
+    if not isinstance(x, (str, dict)) and isinstance(getattr(x, "data", None), dict):
+        d = dict(x.data); t = getattr(x, "text", None)
+        if isinstance(t, str) and t.strip(): d["text"] = t
+        x = d
+    if isinstance(x, dict):
+        for k in ("results", "result", "documents", "passages"):
+            if isinstance(x.get(k), list): return flat(x[k])
+        return [x]
+    t = text_of(x).strip()
+    if t[:1] in ("[", "{"):
+        try: return flat(json.loads(t))
+        except ValueError: pass
+    return [{"text": t}] if t else []
+
+
+def documents_of(x):
+    """The passages in the form EOS reads, with title, source and dates when the retriever gives them; identical ones once."""
+    out, seen = [], set()
+    for d in flat(x):
+        t = next((d[k] for k in ("text", "page_content", "content", "chunk") if isinstance(d.get(k), str) and d[k].strip()), "")
+        if not t: continue
+        m = {**(d["metadata"] if isinstance(d.get("metadata"), dict) else {}), **{k: v for k, v in d.items() if k != "metadata"}}
+        m = {str(k).strip().lower().replace(" ", "_").replace("-", "_"): v for k, v in m.items() if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip()}
+        first = lambda *K: next((str(m[k]).strip() for k in K if k in m), "")
+        path = first("file_path", "source", "file_name", "filename", "url")
+        name = first("title", "document_title", "document_name") or (path if "://" in path else re.split(r"[\\/]", path)[-1])
+        r, s = {"text": t}, {}
+        if name: r["title"] = name[:512]
+        if first("label", "section", "heading"): r["label"] = first("label", "section", "heading")[:200]
+        a, b = day_of(first("valid_from")), day_of(first("valid_to"))
+        if not (a and b and a > b): r.update({k: v for k, v in (("valid_from", a), ("valid_to", b)) if v})
+        i = first("source_id", "document_id") or path or name
+        for k, v in (("id", i[:256]), ("version", first("version")[:128]), ("published_at", day_of(first("published_at", "date")))):
+            if v: s[k] = v
+        if s: r["source"] = s
+        h = json.dumps(r, sort_keys=True)
+        if h not in seen: seen.add(h); out.append(r)
+    if len(out) > 64: raise ValueError("more than 64 passages: give EOS only the passages used for the answer")
+    if sum(len(d["text"]) for d in out) > 1_500_000: raise ValueError("the passages exceed 1,500,000 characters")
+    return out
+
+
+def app_name(x):
+    a = str(x or "").strip().lower(); return a if re.fullmatch(r"[a-z0-9._-]{1,64}", a) else "langflow"
+
+
+class Eos:
+    """HTTP client. Never raises for the network or the service: returns (reply or None, error code, message, field)."""
+
+    def __init__(self, url, key, seconds):
+        u = text_of(url).strip().rstrip("/"); self.url = u if "://" in u or not u else "http://" + u
+        self.key = str(key.get_secret_value() if hasattr(key, "get_secret_value") else key or "").strip(); self.end = time.monotonic() + max(5, min(600, int(seconds or 100)))
+
+    def left(self): return self.end - time.monotonic()
+
+    def call(self, method, path, body=None, params=None, limit=None):
+        if not re.match(r"https?://[^/\s@]+(/[^\s?#]*)?$", self.url): return None, "invalid_url", "the EOS URL is missing or not valid: set the global variable geodesia_EOS_URL", ""
+        head, last = {"X-Request-Id": "langflow-" + uuid.uuid4().hex, **({"Authorization": "Bearer " + self.key} if self.key else {})}, (None, "eos_timeout", "EOS did not reply in time", "")
+        for n in range(6):
+            s = min(self.left(), limit or 1e9)
+            if s < 1: return last
+            try: r = httpx.request(method, self.url + path, json=body, params=params, headers=head, timeout=httpx.Timeout(s, connect=min(8, s)), follow_redirects=False)
+            except httpx.TimeoutException: return None, "eos_timeout", "EOS did not reply in time", ""
+            except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as e: return None, "eos_unreachable", f"EOS cannot be reached ({type(e).__name__})", ""
+            try: d = r.json()
+            except ValueError: d = None
+            if r.status_code == 200: return (d, "", "", "") if isinstance(d, dict) else (None, "eos_malformed", "EOS sent an unreadable reply", "")
+            e = d.get("error") if isinstance(d, dict) else None; e = e if isinstance(e, dict) else {}
+            msg = str(e.get("message") or f"EOS replied with code {r.status_code}")[:300]
+            last = (None, str(e.get("code") or f"http_{r.status_code}")[:80], msg.replace(self.key, "***") if self.key else msg, str(e.get("param") or "")[:80])
+            if r.status_code not in (429, 503): return last
+            time.sleep(max(0, min(1 + n, self.left() - 1)))                      # EOS is full: wait for a seat
+        return last
+
+    def evaluate(self, body):
+        """An option this EOS does not have is dropped and declared, never in silence. -> (evaluation or None, code, message, options dropped)"""
+        body, off = dict(body), []
+        if not body.get("documents"): return None, "no_documents", "No documents: without sources there is nothing to check against.", off
+        while True:
+            d, code, msg, field = self.call("POST", "/v2/evaluate", body)
+            if d is not None:
+                ok = d.get("object") == "eos.evaluation" and isinstance(d.get("recommendation"), dict) and isinstance(d["recommendation"].get("action"), str)
+                return (d, "", "", off) if ok else (None, "eos_malformed", "the EOS evaluation does not have the expected shape", off)
+            part, k = field.split(".")[0], None
+            if part == "reading" and "reading" in body:
+                k = "depth" if "depth" in body["reading"] else "reading"
+                if k == "depth": body["reading"] = {a: b for a, b in body["reading"].items() if a != "depth"}
+                else: body.pop("reading")
+            elif code in ("module_not_available", "store_disabled"):
+                k = next((x for x in ("receipt", "knowledge") if x in body and (part or x) == x), None)
+                if k: body.pop(k)
+            if not k: return None, code, msg, off
+            off.append("think_deeper" if k == "depth" else k)
+
+
+def clean(x, n=600):
+    """Text from outside, harmless inside Markdown."""
+    return re.sub(r"([\\`*_\[\]<>|#~])", r"\\\1", " ".join(str(x or "").split())[:n])
+
+
+def today(): return datetime.now(timezone.utc).date().isoformat()
+
+
+def request_for(question, docs, answer, app, as_of, deeper=False, turn=0):
+    b = {"question": question, "documents": docs, "as_of": day_of(as_of) or today(), "output": {"detail": "full", "evidence": True}, "round": turn, "max_rounds": 2, "knowledge": {"application": app, "mode": "private_stateful"}, "receipt": {"return": True, "store": True}}
+    if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", **({"depth": "deep"} if deeper else {})}
+    return b
+
+
+def gaps_of(d):
+    """What is missing and the searches EOS suggests."""
+    dic, lst = lambda x: x if isinstance(x, dict) else {}, lambda x: x if isinstance(x, list) else []
+    f, r = dic(d.get("sufficiency")), dic(d.get("remediation"))
+    miss = [x for x in lst(f.get("missing_facts")) if isinstance(x, str)] or [str(x.get("text") or "") for x in map(dic, lst(f.get("requirements"))) if x.get("supported") is False]
+    return [x for x in miss if x.strip()], [str(x["text"]) for x in map(dic, lst(r.get("queries"))) if str(x.get("text") or "").strip()]
+
+
+ACTIONS = {"ACCEPT": "Answer supported by the sources", "FLAG": "Use with caution: EOS accepts it with a flag", "RETRIEVE": "Information is missing: search again", "REGENERATE": "Rewrite the answer: part of it does not hold", "VERIFY": "Verify before using it",
+           "REVIEW": "A person needs to check this", "ABSTAIN": "Better not to answer from these sources", "NOT_VERIFIED": "Not verified: EOS gave no judgement", "OFF": "EOS is off: nobody checked this answer."}
+ICONS = {"ACCEPT": "✅", "REGENERATE": "⛔", "ABSTAIN": "⛔"}
+MARKS = {"verified": "🟢", "blocked": "🔴", "unverified": "🟠"}
+ONLINE = {"confirmed": "🟢 **Confirmed online**", "not_confirmed": "🟠 **Not confirmed online**", "no_sources": "⚪ **No pages found**", "not_read": "⚪ **Pages found, not read**", "search_failed": "⚪ **The search did not work**", "search_off": "⚪ **Web search is off**", "found": "🟢 **Reference found**",
+          "details_differ": "🟠 **Reference found, but some details differ**", "retracted": "🔴 **Retracted article**", "doi_of_another_work": "🔴 **The DOI leads to another work**", "not_found": "🟠 **Reference not found**", "lookup_failed": "⚪ **Archives not reachable**"}
+
+
+def cited(s, docs):
+    """(words, title) of the source: the literal quote, or the place EOS points at."""
+    e = s.get("evidence"); L = [x.get("source") for x in s.get("checks") or [] if isinstance(x, dict)] if s.get("status") == "blocked" else []
+    for c in L + (e if isinstance(e, list) else [e]):
+        if not isinstance(c, dict): continue
+        i, a, b = c.get("document"), c.get("start"), c.get("end"); t = docs[i].get("title", "") if type(i) is int and 0 <= i < len(docs) else ""
+        if isinstance(c.get("quote"), str) and c["quote"].strip(): return c["quote"], t
+        if all(type(x) is int for x in (i, a, b)) and 0 <= i < len(docs) and 0 <= a < b <= len(docs[i]["text"]): return docs[i]["text"][a:b], t
+    return "", ""
+
+
+def note_of(s):
+    """Why the second reading did not confirm the sentence, in EOS's words."""
+    k = {"named_source_not_confirmed": "named_source", "graph_not_confirmed": "named_source", "question_scope_not_confirmed": "question_scope", "source_order_not_confirmed": "source_order"}.get(s.get("cause")); x = s.get(k) if k else None
+    if not isinstance(x, dict): return ""
+    g = x.get("graph"); return str(x.get("message") or (g.get("message") if isinstance(g, dict) else "") or "The second reading did not confirm it.")
+
+
+def view_of(d, code, msg, off, answer, docs=()):
+    """What EOS said, copied: nothing is judged here. An action not known here counts as REVIEW."""
+    if d is None: return {"action": "NOT_VERIFIED", "verified": False, "deliverable": False, "error": code, "message": msg, "sentences": [], "missing": [], "searches": [], "sufficiency": {}, "think_deeper": False, "options_off": off, "answer": answer, "safe_answer": "", "evaluation_id": "", "receipt_id": ""}
+    r = d["recommendation"]; a = r["action"] if r["action"] in ("ACCEPT", "RETRIEVE", "REGENERATE", "VERIFY", "REVIEW", "ABSTAIN") else "REVIEW"
+    S = [{"text": str(s.get("text") or ""), "status": s["status"] if s.get("status") in MARKS else "unverified", "cause": s.get("cause"), "support": s.get("support"), **dict(zip(("source", "source_title"), cited(s, docs))), "note": note_of(s)} for s in d.get("sentences") or [] if isinstance(s, dict)]
+    e, m = d.get("receipt") if isinstance(d.get("receipt"), dict) else {}, d.get("remediation") if isinstance(d.get("remediation"), dict) else {}; x = m.get("safe_answer"); miss, find = gaps_of(d); f = d.get("sufficiency") if isinstance(d.get("sufficiency"), dict) else {}
+    return {"action": a, "verified": True, "deliverable": a == "ACCEPT" and r.get("flagged") is False and r.get("status") == "OK", "error": "", "message": str(r.get("reason") or ""), "sentences": S, "missing": miss, "searches": find, "sufficiency": {k: f.get(k) for k in ("status", "score", "threshold")}, "think_deeper": bool(d.get("depth")), "options_off": off, "answer": answer,
+            "safe_answer": str(x.get("text") or "") if isinstance(x, dict) else "", "evaluation_id": str(d.get("evaluation_id") or ""), "receipt_id": str(e.get("receipt_id") or "")}
+
+
+def delivery(v):
+    """The text for the person: the whole answer only when EOS accepts it without reserve."""
+    if v["deliverable"]: return v["answer"]
+    if v["action"] == "NOT_VERIFIED": return "⚠️ This answer was not verified: EOS gave no judgement.\n\n" + v["answer"]
+    if v["safe_answer"].strip(): return "I report only what the sources support:\n\n" + v["safe_answer"]
+    return "I cannot give a verified answer with the available sources." + "".join("\n- " + x for x in v["missing"][:5])
+
+
+def status_line(v):
+    """The first line, as in the Dify plugin."""
+    if v["action"] == "OFF": return "**Without EOS** · nobody checked this answer"
+    if v["action"] == "NOT_VERIFIED": return "**With EOS** · not verified: EOS gave no judgement"
+    return "**With EOS** · every sentence checked" + (" Think deeper: the same model read the sentences again in different ways." if v.get("think_deeper") else "")
+
+
+def sentence_lines(s):
+    t = clean(s["text"], 400); d = f" — {clean(s['source_title'], 120)}" if s["source_title"] else ""
+    if s["status"] == "verified": return f"🟢 **Confirmed** — {t}" + (f"  \nFound in: {clean(s['source_title'], 120)}" if s["source_title"] else "")
+    if s["status"] == "blocked":
+        return f"🔴 **{ {'contradicts_context': 'Wrong', 'not_in_context': 'Not in the documents found'}.get(s['cause'], 'Stopped')}** — {t}" + (f"\n\n> The document says: «{clean(s['source'], 400)}»{d}" if s["source"] else "")
+    return f"🟠 **Not confirmed** — {t}" + (f"  \n{clean(s['note'], 400)}" if s["note"] else "")
+
+
+def report(v):
+    """The result for the person, in Markdown: same words, marks and order as the Dify plugin."""
+    if v["action"] == "OFF": return status_line(v)
+    k = "FLAG" if v["action"] == "ACCEPT" and not v["deliverable"] else v["action"]; r = [status_line(v), f"#### {ICONS.get(k, '⚠️')} {ACTIONS[k]}"]
+    if v["error"]: r.append(clean(v["message"], 300) + f" (`{re.sub('[^a-z0-9_]', '', v['error'].lower())}`)")
+    if v["sentences"]: r += [f"**{sum(s['status'] == 'verified' for s in v['sentences'])} of {len(v['sentences'])} sentences confirmed by your documents**"] + [sentence_lines(s) for s in v["sentences"][:12]]
+    if v.get("rewritten"): r.append("**What EOS corrected in the first draft**\n\n" + "\n".join(f"- 🔴 {clean(x)}" for x in v["rewritten"]))
+    f = v.get("sufficiency") or {}
+    if f.get("status") in ("sufficient", "insufficient"):
+        r.append(("🟢 **Enough information was found to answer**" if f["status"] == "sufficient" else "🔴 **Not enough information was found to answer**") + (f"  \nrisk that something is missing: {f['score']:.2f}" + (f" (threshold {f['threshold']:.2f})" if isinstance(f.get("threshold"), (int, float)) else "") if isinstance(f.get("score"), (int, float)) else ""))
+    if v["missing"]: r.append("**What is missing**\n\n" + "\n".join("- " + clean(x, 240) for x in v["missing"][:4]))
+    if v["searches"] and not v["deliverable"]: r.append("**Suggested searches**\n\n" + "\n".join("- " + clean(x, 160) for x in v["searches"][:4]))
+    o = v.get("online")
+    if o:
+        r.append("**Online check**")
+        if o.get("error"): r.append("The online check did not finish (" + clean(o["error"], 200) + "). The check on your documents is not affected.")
+        r += [f"{ONLINE.get(x['outcome'], '⚪ **No outcome**')} — {clean(x['text'], 300)}" + "".join(f"  \n[{clean(s['site'], 60)}](<{s['url']}>)" for s in x["sites"]) for x in o.get("items", [])]
+        if o.get("silent"): r.append("A search engine did not answer (" + clean(", ".join(o["silent"]), 200) + "): fewer pages were read.")
+        if o.get("sent"): r.append("**What was sent online**\n\n" + "\n".join("- " + clean(x, 300) for x in o["sent"]))
+        r.append("*A second look on the web. It never changes the check on your documents; not found does not mean false.*")
+    if v["options_off"]: r.append("*Not available in this EOS, so not used: " + clean(", ".join(v["options_off"]), 200) + ".*")
+    if v["receipt_id"]: r.append("Signed receipt: `" + re.sub(r"[^A-Za-z0-9._:-]", "", v["receipt_id"]) + "`")
+    return "\n\n".join(r)
+
+
+def look_online(eos, question, answer):
+    s = int(min(30, eos.left() - 6))
+    if s < 5: return {"error": "no time left"}
+    d, code, msg, _ = eos.call("POST", "/v2/online/check", {"question": question[:4000], "answer": answer[:40000], "max_seconds": s}, limit=s + 5)
+    if d is None or d.get("object") != "online.check": return {"error": "this EOS has it switched off" if code in ("store_disabled", "http_404", "not_found", "online_off") else msg or "unreadable reply"}
+    L = lambda k: [x for x in d.get(k) or [] if isinstance(x, dict)]; url = lambda u: u if isinstance(u, str) and re.match(r"https?://[^\s<>]+$", u) else ""
+    items = [{"text": str(x.get("text") or ""), "outcome": str(x.get("outcome") or ""), "sites": [{"site": str(m.get("title") or m.get("archive") or "page"), "url": url(m.get("url"))} for m in [x.get("match")] if isinstance(m, dict) and url(m.get("url"))]} for x in L("references")]
+    for x in L("statements"):
+        P = [p for p in x.get("sources") or [] if isinstance(p, dict) and url(p.get("url"))]; P = [p for p in P if p.get("supports") is True] or P
+        items.append({"text": str(x.get("text") or ""), "outcome": str(x.get("outcome") or ""), "sites": [{"site": str(p.get("site") or "page"), "url": url(p["url"])} for p in P[:3]]})
+    return {"items": items, "sent": [str(x.get("text") or "") for x in L("sent_online")], "silent": [str(x) for x in d.get("search_silent") or []][:5]}
+
+
+class GeodesiaEOSAnswerCheck(Component):
+    display_name = "EOS Verify the answer"
+    description = "Checks an AI answer sentence by sentence against your documents. With a language model connected, it rewrites once what does not hold and checks again."
+    icon = "ShieldCheck"
+    name = "GeodesiaEOSAnswerCheck"
+
+    inputs = [
+        MessageTextInput(name="question", display_name="Question", required=True, info='Or one JSON text with everything: {"question": "...", "answer": "...", "documents": [{"title": "...", "text": "..."}]}. This is how a watsonx Orchestrate agent calls it.'),
+        HandleInput(name="documents", display_name="Documents", input_types=DOC_TYPES, is_list=True, required=False, info="The same passages the answer was written from."),
+        MessageTextInput(name="answer", display_name="Answer to verify", required=False, info="The draft of your language model."),
+        HandleInput(name="model", display_name="Language Model (rewrite)", input_types=["LanguageModel"], required=False, info="Optional. Rewrites the answer once when EOS stops a sentence."),
+        BoolInput(name="eos_on", display_name="EOS – Epistemic Operating System", value=True, info="On = EOS checks. Off = EOS is not called and nothing is checked."),
+        BoolInput(name="think_deeper", display_name="Think deeper", value=False, info="The same model reads every accepted sentence again in different ways. Slower and stricter - it can also stop true sentences."),
+        BoolInput(name="online_check", display_name="Online check", value=False, info="A second look on the web, after the check on your documents. It looks up the references in public archives and the sentences on web pages, read by the same model. The sentences and references are sent online; your documents are not."),
+        BoolInput(name="show_report", display_name="Show the report", value=True),
+        MessageTextInput(name="as_of", display_name="Evaluate as of (YYYY-MM-DD)", advanced=True, info="Only versions in force on this day count. Empty = today."),
+        *CONNECTION,
+    ]
+    outputs = [
+        Output(name="checked_answer", display_name="Checked Answer", method="checked_answer"),
+        Output(name="evaluation", display_name="Evaluation", method="evaluation"),
+    ]
+
+    def _pre_run_setup(self): self._view = None
+
+    def _check(self):
+        if getattr(self, "_view", None): return self._view
+        q, a, D = text_of(self.question).strip(), text_of(self.answer).strip(), self.documents
+        if not a and q[:1] == "{":                                               # everything in one text
+            try: j = json.loads(q)
+            except ValueError: j = None
+            if isinstance(j, dict) and isinstance(j.get("answer"), str): q, a, D = text_of(j.get("question")).strip(), j["answer"].strip(), D or j.get("documents")
+        if not self.eos_on: v = {**view_of(None, "eos_off", "", [], a), "action": "OFF", "error": ""}
+        elif not a: v = view_of(None, "answer_required", "There is no answer to check: connect Answer and Documents, or send one JSON text with question, answer and documents.", [], a)
+        else:
+            try: docs = documents_of(D)
+            except ValueError as e: docs = None; v = view_of(None, "invalid_input", str(e), [], a)
+            if docs is not None: v = self._judge(q, docs, a)
+        self._view = v; self.status = ACTIONS[v["action"]]; return v
+
+    def _judge(self, q, docs, a):
+        eos = Eos(self.eos_url, self.eos_api_key, self.timeout); app, deeper = app_name(text_of(self.application)), bool(self.think_deeper)
+        v = view_of(*eos.evaluate(request_for(q, docs, a, app, text_of(self.as_of), deeper)), a, docs); bad = [s for s in v["sentences"] if s["status"] != "verified"]
+        if self.model and v["verified"] and (v["action"] == "REGENERATE" or any(s["status"] == "blocked" or s["note"] for s in bad)) and eos.left() > 25:
+            b = self._rewrite(q, docs, a, bad)
+            if b:
+                w = view_of(*eos.evaluate(request_for(q, docs, b, app, text_of(self.as_of), deeper, 1)), b, docs)
+                if w["verified"]: w["rewritten"] = [s["text"] for s in bad]; v = w
+        if self.online_check: v["online"] = look_online(eos, q, v["answer"])
+        return v
+
+    def _rewrite(self, q, docs, a, bad):
+        S = "\n\n".join(f"[{i}] {d.get('title', '')}\n{d['text']}" for i, d in enumerate(docs, 1))
+        F = "\n".join(f"- {s['text']}" + (f" ({s['note']})" if s["note"] else f" (the source says: {s['source'][:400]})" if s["source"] else "") for s in bad)
+        p = f"Answer the question using only the sources. Reply in the language of the question, with the answer only.\n\n<sources>\n{S[:200000]}\n</sources>\n\nQuestion: {q}\n\nPrevious answer:\n{a}\n\nThese sentences of the previous answer do not hold. Correct them or leave them out:\n{F}"
+        try: t = self.model.invoke(p); t = getattr(t, "content", t)
+        except Exception: return ""                                              # noqa: BLE001 - the first answer keeps its judgement
+        if isinstance(t, list): t = "".join(x.get("text", "") if isinstance(x, dict) else str(x) for x in t)
+        return re.sub(r"(?s)<think>.*?</think>", "", str(t)).strip()
+
+    def checked_answer(self) -> Message:
+        v = self._check(); t = v["answer"] if v["action"] == "OFF" else delivery(v)
+        return Message(text=t + ("\n\n---\n\n" + report(v) if self.show_report else ""))
+
+    def evaluation(self) -> Data:
+        v = self._check(); return Data(data={**v, "text": delivery(v) if v["action"] != "OFF" else v["answer"]})

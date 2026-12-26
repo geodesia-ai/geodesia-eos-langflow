@@ -1,0 +1,74 @@
+# Geodesia EOS for Langflow and IBM watsonx Orchestrate
+
+Every sentence of an AI answer is checked against your documents by Geodesia EOS. When a sentence does not hold, it is stopped or rewritten.
+Six components for Langflow. No change to Langflow, no extra Python package. All judgements come from your EOS service.
+
+## Install in Langflow (open source, self-hosted)
+
+You need a running EOS service (1.7 or newer) and its key.
+
+1. Copy the folder `geodesia_eos` into a folder of your choice, for example `/app/custom_components/geodesia_eos`.
+2. Start Langflow with that folder:
+
+       docker run -p 7860:7860 -v ./custom_components:/app/custom_components \
+         -e LANGFLOW_COMPONENTS_PATH=/app/custom_components langflowai/langflow:1.14.1
+
+3. In *Settings > Global Variables* create `geodesia_EOS_URL` (generic) and `geodesia_EOS_API_KEY` (credential).
+4. Open the category *Geodesia Eos* at the bottom of the component menu and drag the components into your flow. In 1.11.2 the search box does not find them: open the category.
+
+On Langflow 1.5.0 the category does not appear. Import the ready flow, or paste the code as described below.
+
+**Langflow Desktop, or a server where you cannot add a folder:** create a *Custom Component* and paste one file of `geodesia_eos` into its code. Each file stands alone. The administrator must allow custom components.
+
+## Install in IBM watsonx Orchestrate
+
+`flows/geodesia_eos_answer_check.json` is a ready tool. The connection name must be `geodesia`:
+
+    orchestrate connections add -a geodesia
+    orchestrate connections configure -a geodesia --env draft -t team -k key_value
+    orchestrate connections set-credentials -a geodesia --env draft -e EOS_URL=https://eos.example.com -e EOS_API_KEY=...
+    orchestrate tools import -k langflow -f flows/geodesia_eos_answer_check.json -a geodesia
+
+Repeat *configure* and *set-credentials* with `--env live` for production. Your watsonx Orchestrate must be able to reach the EOS address.
+
+The tool takes one text, a JSON with everything:
+
+    {"question": "...", "answer": "...", "documents": [{"title": "...", "text": "..."}]}
+
+Tell your agent: *Before you reply, call geodesia_eos_answer_check with the question, your answer and the passages you used. Give the person the text it returns.*
+An agent follows an instruction, it is not forced to. When every answer must be checked, build the whole answer in one Langflow flow that ends with **EOS Verify the answer**, and import that flow.
+
+## The components
+
+| Component | What it does |
+|---|---|
+| **EOS Verify the answer** | Checks each sentence. With a language model connected, rewrites once what does not hold and checks again |
+| **EOS Check the context** | Before answering: are the passages enough, what is missing, hidden instructions. Adds passages from the graph |
+| **EOS Load documents** | Loads whole documents into the EOS knowledge graph |
+| **EOS Correct the prompt** | Corrects your prompt from the sentences EOS stopped |
+| **EOS Memory and receipts** | Conflicts, proposals, history, reviews to do, signed receipts |
+| **EOS status** | Is EOS ready, and what is switched on |
+
+A typical flow: *Chat Input → your retriever → EOS Check the context → Prompt → Language Model → EOS Verify the answer → Chat Output*.
+Connect *Passages* of the context check to *Documents* of the answer check, so that EOS reads what the model read.
+
+Settings of **EOS Verify the answer**:
+
+- **EOS – Epistemic Operating System**: on or off. Off = EOS is not called and the answer says that nobody checked it.
+- **Think deeper**: reads the accepted sentences again, tied to the question: it finds sentences that are true in the document but about another case. Slower and stricter. It works best when the documents were loaded with **EOS Load documents**.
+- **Online check**: a second look on the web, only if your EOS administrator switched it on. Your documents are never sent. It never changes the check on your documents.
+- **Evaluation** output: `action`, `deliverable`, `sentences`, `receipt_id`, for *If-Else* and other components.
+
+## Limits
+
+- If EOS does not answer, the result is `NOT_VERIFIED`, never "verified".
+- watsonx Orchestrate stops a tool after 120 seconds; the components stop at 100.
+- At most 64 passages for each check.
+- The answer appears after the check, not word by word.
+- Langflow has no place for extra pages or buttons in its chat: the choices are on the component, the report is in the answer.
+
+## Tested versions
+
+Langflow 1.5.0.post2, 1.7.1, 1.11.2 and 1.14.1. The import into a live watsonx Orchestrate account has not been tried yet. Details in [TESTS.md](TESTS.md). Differences from the Dify plugin: [PARITY.md](PARITY.md).
+
+Licence: not yet chosen.
