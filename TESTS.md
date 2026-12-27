@@ -37,4 +37,4 @@ You need Docker, a running EOS and its key in `EOS_KEY`. `EOS_NETWORK` and `EOS_
     tests/lfx_only.py LFX_COMMAND EOS_URL        bare engine
 
 ## 27 December 2026: new fields of EOS
-Parts of the question without an answer, suggestion, exception, required check that did not run, sentence not sent online, old text kept until the last piece of a document is in: all tested without network, with the shared cases. The shared Python client was also run on a real EOS that has these fields. NOT tested again inside the real host product after this change.
+Parts of the question without an answer, suggestion, exception, required check that did not run, sentence not sent online, old text kept until the last piece of a document is in: all tested without network, with the shared cases. The shared Python client was also run on a real EOS that has these fields. Later the same day, with a test build of EOS 1.14 that sends them: inside the real Langflow 1.5.0, 1.11.2 and 1.14.1: all passed.
