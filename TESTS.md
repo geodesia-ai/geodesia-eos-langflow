@@ -35,3 +35,6 @@ You need Docker, a running EOS and its key in `EOS_KEY`. `EOS_NETWORK` and `EOS_
     tests/all_servers.sh                         real servers and ready flow (SCREENS=1: pictures of the editor)
     tests/ibm_import.py flows/geodesia_eos_answer_check.json
     tests/lfx_only.py LFX_COMMAND EOS_URL        bare engine
+
+## 27 December 2026: new fields of EOS
+Parts of the question without an answer, suggestion, exception, required check that did not run, sentence not sent online, old text kept until the last piece of a document is in: all tested without network, with the shared cases. The shared Python client was also run on a real EOS that has these fields. NOT tested again inside the real host product after this change.

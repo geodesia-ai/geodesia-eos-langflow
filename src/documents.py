@@ -9,7 +9,7 @@ class GeodesiaEOSDocuments(Component):
 
     def load(self) -> Data:
         eos, app, D = Eos(self.eos_url, self.eos_api_key, self.timeout), app_name(text_of(self.application)), {}
-        n = 0; error = ""
+        n = 0; error = ""; whole = True
         for row in flat(self.documents):                                           # one at a time: the limit of 64 passages is for a check, not for a document
             try: P = documents_of([row])
             except ValueError as e: error = str(e); break
@@ -19,7 +19,9 @@ class GeodesiaEOSDocuments(Component):
         for i, d in D.items():
             if error: break
             for a in range(0, len(d["passages"]), 200):
-                r, _, msg, _ = eos.call("PUT", "/v2/knowledge/documents", {"application": app, "documents": [{"id": i, "title": d["title"], "passages": d["passages"][a:a + 200], "append": a > 0}]})
+                piece = {"id": i, "title": d["title"], "passages": d["passages"][a:a + 200], "append": a > 0, **({"complete": False} if whole and a + 200 < len(d["passages"]) else {})}      # the old text stays until the last piece is in
+                r, code, msg, _ = eos.call("PUT", "/v2/knowledge/documents", {"application": app, "documents": [piece]})
+                if code == "unknown_field" and piece.pop("complete", None) is False: whole = False; r, _, msg, _ = eos.call("PUT", "/v2/knowledge/documents", {"application": app, "documents": [piece]})
                 if r is None: error = msg; break
             if error: break
             n += 1
