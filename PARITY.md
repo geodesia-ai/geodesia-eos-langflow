@@ -20,6 +20,6 @@ The Dify plugin is the reference: same functions, words, marks and outcomes, as 
 | Buttons in the chat | no | The Langflow chat and watsonx Orchestrate do not let a component add buttons. The choice can follow another component of the flow |
 | Pages: Answer panel, Knowledge, Chat, Lab, Memory, Dashboard | no | Langflow components cannot serve pages. The report has the same content as the panel's sentence list |
 | Case and round | no | The rewrite is inside the component, which numbers the two rounds itself |
-| Languages | English | Dify also has Italian |
+| Language | English | The same everywhere |
 
 The components have "EOS" in front of the name, because the Langflow menu mixes the components of every author.
