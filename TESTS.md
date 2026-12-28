@@ -43,3 +43,7 @@ Parts of the question without an answer, suggestion, exception, required check t
 The file goes with the passages (PDF, HTML, Markdown); an older EOS, a file too large, of another kind or that cannot be downloaded leaves the text alone and never stops the loading: tested without network.
 
 Later the same day, inside the real Langflow 1.5.0 and 1.14.1, with a test build of EOS 1.14: two pages of a public medicine leaflet with tables, PDF given to *Documents*; EOS read the tables from the file. Six answers with Think deeper: three true accepted, three with the number of another cell stopped, in both versions. This was one document that had been used before in the tests: it shows that the path works, not how often EOS is right. Found and corrected on the way: a file address that Langflow refuses stopped the loading; now the text goes alone and the result says why.
+
+## 28 December 2026: two versions of a document, an exception left out
+
+A sentence that is true only in the older version of a document is shown as not confirmed, with the reason. An answer that leaves out an exception of the source is shown with a warning and with what it leaves out. Tested without network, with the shared cases.
