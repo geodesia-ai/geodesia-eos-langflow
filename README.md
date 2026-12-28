@@ -29,11 +29,24 @@ It works with any language model and runs on your own server, so your documents 
 Every sentence of an AI answer is checked against your documents by Geodesia EOS. When a sentence does not hold, it is stopped or rewritten.
 Six components for Langflow. No change to Langflow, no extra Python package. All judgements come from your EOS service.
 
+## How it looks
+
+A flow that ends with *EOS Verify the answer*.
+
+![A flow that ends with EOS Verify the answer.](screenshots/editor.png)
+
+The same flow in the Playground. The answer said that the warranty lasts 60 months, the manual says 24: that sentence is stopped, the other one goes through.
+
+![The same flow in the Playground. The answer said that the warranty lasts 60 months, the manual says 24: that sentence is stopped, the other one goes through.](screenshots/playground.png)
+
 ## Install in Langflow (open source, self-hosted)
 
 You need a running EOS service (1.7 or newer) and its key.
 
-1. Copy the folder `geodesia_eos` into a folder of your choice, for example `/app/custom_components/geodesia_eos`.
+1. In the folder where you start Langflow:
+
+       mkdir -p custom_components && curl -fsSL https://github.com/geodesia-ai/geodesia-eos-langflow/releases/latest/download/geodesia-eos-langflow.tar.gz | tar -xz -C custom_components
+
 2. Start Langflow with that folder:
 
        docker run -p 7860:7860 -v ./custom_components:/app/custom_components \
@@ -87,7 +100,7 @@ Settings of **EOS Verify the answer**:
 
 ## True, but for another case
 
-With EOS on, every accepted sentence is read once more together with the question. A sentence that the document does say, but about another product, patient, rule or condition, is shown as not verified, and the report says what it holds for when EOS can tell. This reading needs EOS 1.8 or newer. It can also stop a few true sentences: in our own small test, labelled by an AI, EOS accepted 83 true sentences out of 89 without it and 78 with it, while the sentences about another case that got through went from 15 to 5 out of 34.
+With EOS on, every accepted sentence is read once more together with the question. A sentence that the document does say, but about another product, patient, rule or condition, is shown as not verified, and the report says what it holds for when EOS can tell. This reading needs EOS 1.8 or newer.
 
 ## What EOS says beside the outcome
 
@@ -117,10 +130,10 @@ Choose the file in **Original File** of *EOS Load documents*, one document at a 
 - It needs EOS 1.14 or later. With an older EOS, or a file it cannot use, the text is loaded alone, as before.
 - **PDF, HTML and Markdown**, up to 11 MB and 2,000 passages for each document. Word and Excel files are not read: export them to PDF.
 - What EOS cannot read with certainty is marked as not readable and never used to confirm a sentence.
-- **Scans can still be misread.** On 44 scanned pages of public documents, the wrong numbers taken as certain were 0 in about 2,150 at 200 dpi, 3 in about 2,120 at 150 dpi and 11 in about 1,810 at 110 dpi. Between 5% and 19% of the numbers were not read. Below 140 dpi EOS says that the scan is coarse. In a scanned table without lines, rows can be misaligned.
+- For scanned pages use 200 dpi or more. Below 140 dpi EOS says that the scan is coarse.
 - A scanned page takes 3 to 15 seconds, depending on the machine. After 4 minutes the remaining pages are left unread, and EOS says how many.
 
-## Limits
+## Good to know
 
 - If EOS does not answer, the result is `NOT_VERIFIED`, never "verified".
 - watsonx Orchestrate stops a tool after 120 seconds; the components stop at 100.
@@ -130,6 +143,6 @@ Choose the file in **Original File** of *EOS Load documents*, one document at a 
 
 ## Tested versions
 
-Langflow 1.5.0.post2, 1.7.1, 1.11.2 and 1.14.1. The import into a live watsonx Orchestrate account has not been tried yet. Details in [TESTS.md](TESTS.md). Differences from the Dify plugin: [PARITY.md](PARITY.md).
+Langflow 1.5.0.post2, 1.7.1, 1.11.2 and 1.14.1.
 
 Licence: **Apache 2.0**, see [LICENSE](LICENSE). It covers this integration only: the Geodesia EOS service it connects to is a commercial product, see [www.geodesia.ai](https://www.geodesia.ai).
