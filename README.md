@@ -41,7 +41,7 @@ The same flow in the Playground. The answer said that the warranty lasts 60 mont
 
 ## Install in Langflow (open source, self-hosted)
 
-You need a running EOS service (1.7 or newer) and its key.
+You need a running EOS service, version 1.14 or later, and its key.
 
 1. In the folder where you start Langflow:
 
@@ -111,13 +111,13 @@ With a recent EOS the report also says:
 - **A check that your rules require could not run:** the answer is not delivered as verified.
 - **🔒 Not sent online:** the online check found private data (an e-mail address, a phone number, a key, a term on your list) and kept the sentence inside.
 
-An older EOS does not say these things, and everything else works as before.
+An answer is delivered as verified only when EOS says that it can be. EOS says so from version 1.14: with an older one every answer carries a notice, so update EOS first.
 
 ## The clean context
 
 Before the model reads them, EOS takes out of the passages found those that are **repeated** or carry **hidden instructions**, and says which and why in *Result*.
 
-- EOS decides, not the plugin. It needs EOS 1.12 or later: with an earlier one, or if EOS does not reply, nothing is taken out and `context_cleaned` is false.
+- EOS decides, not the plugin. If EOS does not reply, nothing is taken out and `context_cleaned` is false.
 - Passages that are off topic stay. Taking them out did not make the answers better in our test: out of 400 questions 19 answers got better and 24 got worse, read blind by an AI.
 - A passage on the same subject but about another case (for example the dose for children when the question is about adults) counts as on topic. The check of the answer looks at that.
 
@@ -127,7 +127,7 @@ In a passage of plain text a table loses its rows and columns. With the original
 
 Choose the file in **Original File** of *EOS Load documents*, one document at a time. The result says what EOS read of it, or why it was not used.
 
-- It needs EOS 1.14 or later. With an older EOS, or a file it cannot use, the text is loaded alone, as before.
+- With a file that EOS cannot use, the text is loaded alone.
 - **PDF, HTML and Markdown**, up to 11 MB and 2,000 passages for each document. Word and Excel files are not read: export them to PDF.
 - What EOS cannot read with certainty is marked as not readable and never used to confirm a sentence.
 - For scanned pages use 200 dpi or more. Below 140 dpi EOS says that the scan is coarse.
