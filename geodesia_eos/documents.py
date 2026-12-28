@@ -218,7 +218,9 @@ class GeodesiaEOSDocuments(Component):
         files, about, without = {}, {}, {}
         if self.original:
             name = file_name(self.original); mine = list(D) if len(D) == 1 else [i for i, d in D.items() if name in (file_name(i), file_name(d["title"]))]
-            if len(mine) == 1: files[mine[0]] = (name, self.get_full_path(self.original))
+            if len(mine) == 1:
+                try: files[mine[0]] = (name, self.get_full_path(self.original))
+                except Exception as e: without[mine[0]] = f"the file cannot be opened ({type(e).__name__})"      # noqa: BLE001 - the text goes alone
             else: without[name] = "no document has this name" if not mine else "more than one document has this name"
         for i, d in D.items():
             if error: break
