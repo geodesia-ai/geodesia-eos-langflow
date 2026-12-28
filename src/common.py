@@ -1,5 +1,7 @@
+import base64
 import hashlib
 import json
+import os
 import re
 import time
 import uuid
@@ -7,7 +9,7 @@ from datetime import datetime, timezone
 
 import httpx
 from langflow.custom import Component
-from langflow.io import BoolInput, DropdownInput, HandleInput, IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput
+from langflow.io import BoolInput, DropdownInput, FileInput, HandleInput, IntInput, MessageTextInput, MultilineInput, Output, SecretStrInput
 from langflow.schema import Data
 from langflow.schema.message import Message
 

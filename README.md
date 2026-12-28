@@ -82,6 +82,18 @@ Before the model reads them, EOS takes out of the passages found those that are 
 - Passages that are off topic stay. Taking them out did not make the answers better in our test: out of 400 questions 19 answers got better and 24 got worse, read blind by an AI.
 - A passage on the same subject but about another case (for example the dose for children when the question is about adults) counts as on topic. The check of the answer looks at that.
 
+## Tables and scans: the original file
+
+In a passage of plain text a table loses its rows and columns. With the original file EOS reads headings, pages and tables cell by cell, and reads scanned pages with text recognition (OCR) on its own machine. EOS does not keep the file.
+
+Choose the file in **Original File** of *EOS Load documents*, one document at a time. The result says what EOS read of it, or why it was not used.
+
+- It needs EOS 1.14 or later. With an older EOS, or a file it cannot use, the text is loaded alone, as before.
+- **PDF, HTML and Markdown**, up to 11 MB and 2,000 passages for each document. Word and Excel files are not read: export them to PDF.
+- What EOS cannot read with certainty is marked as not readable and never used to confirm a sentence.
+- **Scans can still be misread.** On 44 scanned pages of public documents, the wrong numbers taken as certain were 0 in about 2,150 at 200 dpi, 3 in about 2,120 at 150 dpi and 11 in about 1,810 at 110 dpi. Between 5% and 19% of the numbers were not read. Below 140 dpi EOS says that the scan is coarse. In a scanned table without lines, rows can be misaligned.
+- A scanned page takes 3 to 15 seconds, depending on the machine. After 4 minutes the remaining pages are left unread, and EOS says how many.
+
 ## Limits
 
 - If EOS does not answer, the result is `NOT_VERIFIED`, never "verified".

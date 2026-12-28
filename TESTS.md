@@ -38,3 +38,6 @@ You need Docker, a running EOS and its key in `EOS_KEY`. `EOS_NETWORK` and `EOS_
 
 ## 27 December 2026: new fields of EOS
 Parts of the question without an answer, suggestion, exception, required check that did not run, sentence not sent online, old text kept until the last piece of a document is in: all tested without network, with the shared cases. The shared Python client was also run on a real EOS that has these fields. Later the same day, with a test build of EOS 1.14 that sends them: inside the real Langflow 1.5.0, 1.11.2 and 1.14.1: all passed.
+
+## 28 December 2026: the original file
+The file goes with the passages (PDF, HTML, Markdown); an older EOS, a file too large, of another kind or that cannot be downloaded leaves the text alone and never stops the loading: tested without network.

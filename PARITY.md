@@ -12,6 +12,7 @@ The Dify plugin is the reference: same functions, words, marks and outcomes, as 
 | Memory and receipts | EOS Memory and receipts | Same five choices |
 | EOS status | EOS status | Same |
 | Knowledge graph built from the documents | EOS Load documents | You place it in the flow that loads your documents. Dify is read in the background; Langflow has no common store of documents to read |
+| Tables and scans read from the original file | **Original File** of EOS Load documents | One document at a time |
 | EOS – Epistemic Operating System (on / off) | yes | On the component |
 | Think deeper, Online check | yes | On the component |
 | Evaluate as of (YYYY-MM-DD) | yes | Same |
