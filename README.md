@@ -135,6 +135,7 @@ Choose the file in **Original File** of *EOS Load documents*, one document at a 
 
 ## Good to know
 
+- **EOS status** also says if there is a newer version of the plugin: it asks the public GitHub page of the releases, with nothing about you in the request.
 - If EOS does not answer, the result is `NOT_VERIFIED`, never "verified".
 - watsonx Orchestrate stops a tool after 120 seconds; the components stop at 100.
 - At most 64 passages for each check.
