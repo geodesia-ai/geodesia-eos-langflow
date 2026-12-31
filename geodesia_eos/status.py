@@ -149,6 +149,7 @@ def today(): return datetime.now(timezone.utc).date().isoformat()
 
 def request_for(question, docs, answer, app, as_of, deeper=False, turn=0):
     b = {"question": question, "documents": docs, "as_of": day_of(as_of) or today(), "output": {"detail": "full", "evidence": True}, "round": turn, "max_rounds": 2, "knowledge": {"application": app, "mode": "private_stateful"}, "receipt": {"return": True, "store": True}}
+    if answer.strip(): b["modules"] = {"queries": "off"}  # queries: when the passages are not enough EOS also writes new searches, which take longer than the judgement. check_context gives them, before the answer
     if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", "question_scope": "on", **({"depth": "deep"} if deeper else {})}
     return b
 
@@ -161,7 +162,7 @@ def gaps_of(d):
     return [x for x in miss if x.strip()], [str(x["text"]) for x in map(dic, lst(r.get("queries"))) if str(x.get("text") or "").strip()]
 
 
-RELEASE = "0.1.2"
+RELEASE = "0.1.3"
 
 
 def newer_release(plugin, have=RELEASE):

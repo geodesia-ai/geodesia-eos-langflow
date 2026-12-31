@@ -1,4 +1,4 @@
-RELEASE = "0.1.2"
+RELEASE = "0.1.3"
 
 
 def newer_release(plugin, have=RELEASE):

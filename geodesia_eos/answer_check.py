@@ -150,6 +150,7 @@ def today(): return datetime.now(timezone.utc).date().isoformat()
 
 def request_for(question, docs, answer, app, as_of, deeper=False, turn=0):
     b = {"question": question, "documents": docs, "as_of": day_of(as_of) or today(), "output": {"detail": "full", "evidence": True}, "round": turn, "max_rounds": 2, "knowledge": {"application": app, "mode": "private_stateful"}, "receipt": {"return": True, "store": True}}
+    if answer.strip(): b["modules"] = {"queries": "off"}  # queries: when the passages are not enough EOS also writes new searches, which take longer than the judgement. check_context gives them, before the answer
     if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", "question_scope": "on", **({"depth": "deep"} if deeper else {})}
     return b
 
@@ -184,7 +185,7 @@ def cited(s, docs):
 def note_of(s):
     """Why the second reading did not confirm the sentence, in EOS's words."""
     k = {"named_source_not_confirmed": "named_source", "named_article_not_confirmed": "named_source", "graph_not_confirmed": "named_source", "question_scope_not_confirmed": "question_scope", "source_order_not_confirmed": "source_order",
-         "condition_count_not_confirmed": "conditions", "absence_not_proven": "text_check", "unit_not_in_source": "text_check", "value_of_another_cell": "table_check", "another_version_differs": "version_check", "version_not_confirmed": "version_check", "another_value_fits_better": "value_check"}.get(s.get("cause")); x = s.get(k) if k else None
+         "condition_count_not_confirmed": "conditions", "absence_not_proven": "text_check", "unit_not_in_source": "text_check", "value_of_another_cell": "table_check", "row_of_another_value": "limit_check", "row_not_unique": "limit_check", "another_version_differs": "version_check", "version_not_confirmed": "version_check", "another_value_fits_better": "value_check"}.get(s.get("cause")); x = s.get(k) if k else None
     if not isinstance(x, dict): return ""
     g = x.get("graph"); return str(x.get("message") or (g.get("message") if isinstance(g, dict) else "") or "The second reading did not confirm it.")
 
@@ -302,6 +303,11 @@ def look_online(eos, question, answer):
     return {"items": items, "sent": [str(x.get("text") or "") for x in L("sent_online")], "silent": [str(x) for x in d.get("search_silent") or []][:5]}
 
 
+def to_rewrite(v):
+    """EOS stopped something that your model can write again."""
+    return v["verified"] and (v["action"] == "REGENERATE" or any(s["status"] == "blocked" or s["note"] for s in v["sentences"] if s["status"] != "verified"))
+
+
 def unthink(x):
     """The answer without the reasoning that some models write before it."""
     return re.sub(r"(?s)<think>.*?</think>", "", text_of(x)).strip()
@@ -351,7 +357,7 @@ class GeodesiaEOSAnswerCheck(Component):
     def _judge(self, q, docs, a):
         eos = Eos(self.eos_url, self.eos_api_key, self.timeout); app, deeper = app_name(text_of(self.application)), bool(self.think_deeper)
         v = view_of(*eos.evaluate(request_for(q, docs, a, app, text_of(self.as_of), deeper)), a, docs); bad = [s for s in v["sentences"] if s["status"] != "verified"]
-        if self.model and v["verified"] and (v["action"] == "REGENERATE" or any(s["status"] == "blocked" or s["note"] for s in bad)) and eos.left() > 25:
+        if self.model and to_rewrite(v) and eos.left() > 25:
             b = self._rewrite(q, docs, a, bad)
             if b:
                 w = view_of(*eos.evaluate(request_for(q, docs, b, app, text_of(self.as_of), deeper, 1)), b, docs)

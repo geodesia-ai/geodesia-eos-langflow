@@ -150,6 +150,7 @@ def today(): return datetime.now(timezone.utc).date().isoformat()
 
 def request_for(question, docs, answer, app, as_of, deeper=False, turn=0):
     b = {"question": question, "documents": docs, "as_of": day_of(as_of) or today(), "output": {"detail": "full", "evidence": True}, "round": turn, "max_rounds": 2, "knowledge": {"application": app, "mode": "private_stateful"}, "receipt": {"return": True, "store": True}}
+    if answer.strip(): b["modules"] = {"queries": "off"}  # queries: when the passages are not enough EOS also writes new searches, which take longer than the judgement. check_context gives them, before the answer
     if answer.strip(): b["answer"] = answer; b["reading"] = {"named_source": "graph", "question_scope": "on", **({"depth": "deep"} if deeper else {})}
     return b
 
@@ -219,9 +220,12 @@ class GeodesiaEOSContextCheck(Component):
                     docs.append({"text": x["text"], "title": str(x.get("title") or ""), "source": {"id": str(x.get("document") or "graph")}}); r["added_from_graph"] += 1
         if docs:
             P = [{"text": x["text"], "id": i, **{k: x[k] for k in ("title", "label", "valid_from", "valid_to") if k in x}} for i, x in enumerate(docs)]
-            body = {"question": q, "passages": P, "options": {"injection_scan": True, "check_versions": True, "max_seconds": 20, "as_of": day, "clean_context": True, "completion_queries": False}}
+            body = {"question": q, "passages": P, "options": {"injection_scan": True, "check_versions": True, "max_seconds": 20, "as_of": day, "clean_context": True, "completion_queries": False, "engine_readings": False}}
             b, code, _, _ = eos.call("POST", "/v2/before-answer", body, limit=30)
-            if code == "unknown_option": del body["options"]["clean_context"], body["options"]["completion_queries"]; b, _, _, _ = eos.call("POST", "/v2/before-answer", body, limit=30)     # EOS before 1.12: nothing is taken out
+            for x in (("engine_readings",), ("clean_context", "completion_queries")):                 # EOS before 1.15.5: slower, same outcome; before 1.12: nothing is taken out
+                if code != "unknown_option": break
+                for y in x: del body["options"][y]
+                b, code, _, _ = eos.call("POST", "/v2/before-answer", body, limit=30)
             if b is not None and isinstance(b.get("properties"), dict):
                 c = b["properties"].get("clean"); E = c.get("evidence") if isinstance(c, dict) else None
                 r.update(instructions_checked=True, hidden_instructions=any(isinstance(x, dict) and str(x.get("check")).startswith("injected_instruction") for x in E or []))
